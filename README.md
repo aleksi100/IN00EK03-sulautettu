@@ -1,6 +1,10 @@
-# Sulautettujen järjestelmien ohjelmistokehitys
+# V2T1 – Liikennevalot RGB-ledillä
 
-TVT24SPL, IN00EK03-3002
+Tekijä: Aleksi Eskola
 
-Kurssin Zephyr-projekti (nRF5340 Audio DK). Jokainen viikkotehtävä on omassa
-branchissaan ja jatkaa edellisen päälle.
+## Tehtävä
+
+Liikennevalot laitteen RGB-ledillä taskeihin perustuen ja tilakonetta käyttäen.
+Pohjana `esimerkit/1_RTOS_osa1/led_example.c` ja `button_example.c`.
+
+
