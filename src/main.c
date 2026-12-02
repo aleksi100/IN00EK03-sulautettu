@@ -5,6 +5,7 @@
  * Viikkotehtävä changelog ja pistetavoitteet
  * Viikko 2: Toteutin tehtävän kahden pisteen edestä.
  * Viikko 3: Toteutin tehtävän kolmen pisteen edestä.
+ * Viikko 4: Toteutin tehtävän neljän tai viiden pisteen edestä.
  *
  *
  *
