@@ -29,4 +29,15 @@ Terminnissa käytin \r sijaan \n sillä minun sarjaporttiohjelmassa enter lähet
 Kahta T komentoa ei saa lähettää peräkkäin!
 Mitään muita komentoja tai värejä ei tueta ja ohjalma todennäköisesti kaatuu jos käytetään vääriä komentoja!
 
+## Viikko 4
+
+Tehtävän suoritus suunnitelma
+(X) : Oma debug taski jonne kaikki muut taskit lähettää debug viestit fifon kautta.(1p)
+(X) : Logitus päälle ja pois komennon kautta (1p)
+(!) : Liikennevalojen ajoitukset (1p)
+(X) : Lisää ajoituksia (1p)
+(X) : Assertit (1p)
+
+En ole ihan varma tuosta sekvenssin ajoituksesta koska koodissani ei oikeen ole käsitystä mikä on sekvenssi vaan jokainen värin komento tulee omana yksikkänään dispatcherille ja käsittelee sen. Ei ole oikein tapaa kertoa mistä jokin tietty sekvenssi alkaa ja milloin se loppuu. Tähän poikkeuksena on tallennettu repeat sekvenssi.
+
 
