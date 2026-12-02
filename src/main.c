@@ -4,6 +4,7 @@
  *
  * Viikkotehtävä changelog ja pistetavoitteet
  * Viikko 2: Toteutin tehtävän kahden pisteen edestä.
+ * Viikko 3: Toteutin tehtävän kolmen pisteen edestä.
  *
  *
  *
@@ -14,26 +15,71 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/drivers/uart.h>
+#include <stdlib.h>
+
+// Käytetään defineä sillä pääte voi olla eri riippuen käyttöjärjestelmästä.
+#define TERMINATION_CHAR '\n'
+#define STORED_SEQ_MAX   10
 
 // Led pin configurations
 static const struct gpio_dt_spec red = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 static const struct gpio_dt_spec green = GPIO_DT_SPEC_GET(DT_ALIAS(led1), gpios);
 static const struct gpio_dt_spec blue = GPIO_DT_SPEC_GET(DT_ALIAS(led2), gpios);
 
-// Red led thread initialization
+// Alustetaan kaikki prosessit
 #define STACKSIZE 500
 #define PRIORITY  5
 void red_led_task(void *, void *, void *);
 void green_led_task(void *, void *, void *);
 void yellow_led_task(void *, void *, void *);
 void blue_led_task(void *, void *, void *);
+
+static void dispatcher_task(void *unused1, void *unused2, void *unused3);
+static void uart_task(void *unused1, void *unused2, void *unused3);
+
 K_THREAD_DEFINE(red_thread, STACKSIZE, red_led_task, NULL, NULL, NULL, PRIORITY, 0, 0);
 K_THREAD_DEFINE(green_thread, STACKSIZE, green_led_task, NULL, NULL, NULL, PRIORITY, 0, 0);
-K_THREAD_DEFINE(yellow_thread, STACKSIZE, yellow_led_task, NULL, NULL, NULL, PRIORITY, 0, 0);
 K_THREAD_DEFINE(blue_thread, STACKSIZE, blue_led_task, NULL, NULL, NULL, PRIORITY, 0, 0);
+K_THREAD_DEFINE(yellow_thread, STACKSIZE, yellow_led_task, NULL, NULL, NULL, PRIORITY, 0, 0);
+
+K_THREAD_DEFINE(dis_thread, STACKSIZE, dispatcher_task, NULL, NULL, NULL, PRIORITY, 0, 0);
+K_THREAD_DEFINE(uart_thread, STACKSIZE, uart_task, NULL, NULL, NULL, PRIORITY, 0, 0);
+
+#define UART_DEVICE_NODE DT_CHOSEN(zephyr_shell_uart)
+static const struct device *const uart_dev = DEVICE_DT_GET(UART_DEVICE_NODE);
+
+// Create dispatcher FIFO buffer
+K_FIFO_DEFINE(dispatcher_fifo);
+
+// Värien komentoputki
+K_FIFO_DEFINE(color_cmd_fifo);
+
+// VÄrien hallintasignaalit
+K_MUTEX_DEFINE(thread_mutex);
+K_SEM_DEFINE(red_signal, 0, 1);
+K_SEM_DEFINE(green_signal, 0, 1);
+K_SEM_DEFINE(yellow_signal, 0, 1);
+K_SEM_DEFINE(led_ready_signal, 0, 1);
+
+// FIfo rakenne uart datan siirto vastaanotosta käsittelijä taskille.
+struct data_t {
+    void *fifo_reserved;
+    char msg[20];
+};
+
+struct color_command_t {
+    void *fifo_reserved;
+    char color;
+    int duration;
+};
+
+// Puskuri värien toistoa varten
+struct color_command_t stored_seq_cmds[STORED_SEQ_MAX];
 
 int init_led();
 int init_button();
+int init_uart();
 
 #define STATE_RED    0
 #define STATE_YELLOW 1
@@ -61,7 +107,6 @@ void button_0_handler(const struct device *dev, struct gpio_callback *cb, uint32
     }
 }
 
-// Main program
 int main(void)
 {
     int ret = init_button();
@@ -72,8 +117,15 @@ int main(void)
 
     return 0;
 }
+int init_uart(void)
+{
+    // UART initialization
+    if (!device_is_ready(uart_dev)) {
+        return 1;
+    }
+    return 0;
+}
 
-// Button initialization
 int init_button()
 {
 
@@ -102,7 +154,6 @@ int init_button()
     return 0;
 }
 
-// Initialize leds
 int init_led()
 {
 
@@ -137,40 +188,43 @@ void red_led_task(void *, void *, void *)
 
     printk("Red led thread started\n");
     while (true) {
-        if (led_state == STATE_RED) {
-            gpio_pin_set_dt(&red, 1);
 
-            k_msleep(1000);
+        // Odotetaan signaalia
+        k_sem_take(&red_signal, K_FOREVER);
 
-            if (led_state != STATE_PAUSED) {
-                gpio_pin_set_dt(&red, 0);
-                led_state = STATE_YELLOW;
-            }
-        }
+        // Haetaan data
+        struct color_command_t *cmd = k_fifo_get(&color_cmd_fifo, K_FOREVER);
+        // Tehdään datan mukainen toiminta
+        gpio_pin_set_dt(&red, 1);
+        k_msleep(cmd->duration);
+        gpio_pin_set_dt(&red, 0);
 
-        // Anneteaan muille taskeille mahdollisuus ottaa suoritus.
-        k_msleep(5);
+        k_free(cmd);
+
+        // Lähetetään ready signaali
+        k_sem_give(&led_ready_signal);
     }
 }
 void yellow_led_task(void *, void *, void *)
 {
 
     while (true) {
-        if (led_state == STATE_YELLOW) {
-            gpio_pin_set_dt(&green, 1);
-            gpio_pin_set_dt(&red, 1);
+        // Odotetaan signaalia
+        k_sem_take(&yellow_signal, K_FOREVER);
 
-            k_msleep(1000);
+        // Haetaan data
+        struct color_command_t *cmd = k_fifo_get(&color_cmd_fifo, K_FOREVER);
+        // Tehdään datan mukainen toiminta
+        gpio_pin_set_dt(&red, 1);
+        gpio_pin_set_dt(&green, 1);
+        k_msleep(cmd->duration);
+        gpio_pin_set_dt(&red, 0);
+        gpio_pin_set_dt(&green, 0);
 
-            if (led_state != STATE_PAUSED) {
-                gpio_pin_set_dt(&green, 0);
-                gpio_pin_set_dt(&red, 0);
+        k_free(cmd);
 
-                led_state = STATE_GREEN;
-            }
-        }
-        // Anneteaan muille taskeille mahdollisuus ottaa suoritus.
-        k_msleep(5);
+        // Lähetetään ready signaali
+        k_sem_give(&led_ready_signal);
     }
 }
 void green_led_task(void *, void *, void *)
@@ -178,19 +232,20 @@ void green_led_task(void *, void *, void *)
 
     printk("Green led thread started\n");
     while (true) {
-        if (led_state == STATE_GREEN) {
-            gpio_pin_set_dt(&green, 1);
+        // Odotetaan signaalia
+        k_sem_take(&green_signal, K_FOREVER);
 
-            k_msleep(1000);
+        // Haetaan data
+        struct color_command_t *cmd = k_fifo_get(&color_cmd_fifo, K_FOREVER);
+        // Tehdään datan mukainen toiminta
+        gpio_pin_set_dt(&green, 1);
+        k_msleep(cmd->duration);
+        gpio_pin_set_dt(&green, 0);
 
-            if (led_state != STATE_PAUSED) {
-                gpio_pin_set_dt(&green, 0);
+        k_free(cmd);
 
-                led_state = STATE_RED;
-            }
-        }
-        // Anneteaan muille taskeille mahdollisuus ottaa suoritus.
-        k_msleep(5);
+        // Lähetetään ready signaali
+        k_sem_give(&led_ready_signal);
     }
 }
 void blue_led_task(void *, void *, void *)
@@ -201,6 +256,157 @@ void blue_led_task(void *, void *, void *)
 
         // Enmpty for now (we dont need this for the traffic lights)
         // Anneteaan muille taskeille mahdollisuus ottaa suoritus.
+        k_msleep(5);
+    }
+}
+/********************
+ * UART task
+ */
+static void uart_task(void *unused1, void *unused2, void *unused3)
+{
+    // Received character from UART
+    char rc = 0;
+    // Message from UART
+    char uart_msg[20];
+    memset(uart_msg, 0, 20);
+    int uart_msg_cnt = 0;
+
+    while (true) {
+        // Ask UART if data available
+        if (uart_poll_in(uart_dev, &rc) == 0) {
+            printk("Received: %i\n", rc);
+            // If character is not newline, add to UART message buffer
+            if (rc != TERMINATION_CHAR) {
+                uart_msg[uart_msg_cnt] = rc;
+                uart_msg_cnt++;
+                // Character is newline, copy dispatcher data and put to FIFO buffer
+            } else {
+                printk("UART msg: %s\n", uart_msg);
+
+                struct data_t *buf = k_malloc(sizeof(struct data_t));
+                if (buf == NULL) {
+                    return;
+                }
+                memcpy(buf->msg, uart_msg, 20);
+
+                k_fifo_put(&dispatcher_fifo, buf);
+
+                uart_msg_cnt = 0;
+                memset(uart_msg, 0, 20);
+            }
+        }
+        k_msleep(10);
+    }
+    return 0;
+}
+
+struct color_command_t *parse_uart(char *buff)
+{
+
+    printk("Parsing: %s\n", buff);
+    char color = buff[0];
+
+    int time = atoi(buff + 2);
+    printk("Data: %c %d\n", color, time);
+    // Send the parsed color information to tasks using fifo
+
+    struct color_command_t *color_cmd = k_malloc(sizeof(struct color_command_t));
+    if (color_cmd == NULL) {
+        return;
+    }
+
+    color_cmd->color = color;
+    color_cmd->duration = time;
+
+    return color_cmd;
+}
+
+void send_color_to_led(struct color_command_t *color_cmd)
+{
+    // Lähetetään data yleiseen fifo putkeen
+    k_fifo_put(&color_cmd_fifo, color_cmd);
+
+    // Annteaan oikealle värille signaali
+    switch (color_cmd->color) {
+    case 'R':
+        k_sem_give(&red_signal);
+        break;
+    case 'G':
+        k_sem_give(&green_signal);
+        break;
+    case 'Y':
+        k_sem_give(&yellow_signal);
+        break;
+    default:
+        // Not supported color
+    }
+
+    // Odotetaan signaalia kun ledi on valmis
+    k_sem_take(&led_ready_signal, K_FOREVER);
+}
+static void dispatcher_task(void *unused1, void *unused2, void *unused3)
+{
+    int repeating = 0;
+    int seq_count = 0;
+    int seq_index = 0;
+    while (true) {
+        struct data_t *rec_item = k_fifo_get(&dispatcher_fifo, K_NO_WAIT);
+
+        if (rec_item != NULL) {
+            // Skenaatio A: Dataa saapuu sarjaporttia pitkin
+            char sequence[20];
+            memcpy(sequence, rec_item->msg, 20);
+            k_free(rec_item);
+
+            struct color_command_t *color_cmd = parse_uart(sequence);
+
+            // Skenaario A1 repeat on päällä ->
+            //      Lopeta repeat
+            //      Tyhjennä tallennettu puskuri
+            //      Tallenna uusi väri puskuriin ja lähetä se ledille
+            //      DONE
+            //
+            // Skenaario A2 repeat ei ole päällä ja komento on repeat.
+            //      Jos puskurissa on edes yksi komento niin laita repeat päälle
+            //      DONE
+            //
+            // Skenaario A3: Repeat ei ole päällä ja komento on väri
+            //      Tallenna uusi väri puskuriin ja lähetä se ledille
+            //      DONE
+            //
+
+            if (repeating == 1) {
+                // Skenaatio A1
+                repeating = 0;
+                seq_count = 0;
+                seq_index = 0;
+
+                memcpy(&stored_seq_cmds[seq_count++], color_cmd, sizeof(struct color_command_t));
+                send_color_to_led(color_cmd);
+            }
+
+            else if (repeating == 0 && color_cmd->color == 'T') {
+                // Skenaario A2
+                if (seq_count > 0) {
+                    k_free(color_cmd);
+                    repeating = 1;
+                }
+            } else if (repeating == 0 && color_cmd->color != 'T') {
+                // Skenaario A3
+                memcpy(&stored_seq_cmds[seq_count++], color_cmd, sizeof(struct color_command_t));
+                send_color_to_led(color_cmd);
+            }
+        }
+
+        // Skenaario B: Uutta dataa ei ollut joten tehdään tarvittaessa repeat tai odotetaan lisää
+        // dataa. Jos repeat on päällä niin toista sekvenssin seuraavan indexi ja kasvata indexiä.
+        if (repeating == 1) {
+            struct color_command_t *cmd = k_malloc(sizeof(struct color_command_t));
+            memcpy(cmd, &stored_seq_cmds[seq_index], sizeof(struct color_command_t));
+            send_color_to_led(cmd);
+            seq_index = (seq_index + 1) % seq_count;
+        }
+
         k_msleep(5);
     }
 }
