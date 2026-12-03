@@ -6,6 +6,7 @@
  * Viikko 2: Toteutin tehtävän kahden pisteen edestä.
  * Viikko 3: Toteutin tehtävän kolmen pisteen edestä.
  * Viikko 4: Toteutin tehtävän neljän tai viiden pisteen edestä.
+ * Viikko 5: Toteutin tehtävän kolmen pisteen edestä.
  *
  *
  *
@@ -17,8 +18,11 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/uart.h>
+#include <time.h>
 #include <assert.h>
 #include <stdlib.h>
+#include "TimeParser.h"
+#include <ctype.h>
 
 // Käytetään defineä sillä pääte voi olla eri riippuen käyttöjärjestelmästä.
 #define TERMINATION_CHAR '\n'
@@ -100,6 +104,9 @@ volatile int logging = 1;
 
 // Puskuri värien toistoa varten
 struct color_command_t stored_seq_cmds[STORED_SEQ_MAX];
+int repeating = 0;
+int seq_count = 0;
+int seq_index = 0;
 
 int init_led();
 int init_button();
@@ -130,6 +137,19 @@ void button_0_handler(const struct device *dev, struct gpio_callback *cb, uint32
         led_state = STATE_PAUSED;
     }
 }
+
+void alarm_trig(void)
+{
+    debug("Timer up\n");
+    stored_seq_cmds[0].color = 'R';
+    stored_seq_cmds[0].duration = 200;
+    stored_seq_cmds[1].color = 'G';
+    stored_seq_cmds[1].duration = 200;
+    seq_count = 2;
+    seq_index = 0;
+    repeating = 1;
+}
+K_TIMER_DEFINE(alarm_timer, alarm_trig, NULL);
 
 int main(void)
 {
@@ -394,73 +414,55 @@ void send_color_to_led(struct color_command_t *color_cmd)
 }
 static void dispatcher_task(void *unused1, void *unused2, void *unused3)
 {
-    int repeating = 0;
-    int seq_count = 0;
-    int seq_index = 0;
     while (true) {
         TIM_START;
         struct data_t *rec_item = k_fifo_get(&dispatcher_fifo, K_NO_WAIT);
 
         if (rec_item != NULL) {
-            // Skenaatio A: Dataa saapuu sarjaporttia pitkin
-            char sequence[20];
-            memcpy(sequence, rec_item->msg, 20);
-            k_free(rec_item);
+            // Skenaario A: Dataa saapuu sarjaporttia pitkin
+            // Data on rec_item->msg bufferissa.
+            // Data sisältää jotain seuraavista.
+            // Debug toggle = 'D'
+            // Repeat command = 'T'
+            // time trigger command = 'HHMMSS' esim: "123020"
+            // Color command = "R/G/Y,duration" esim: "R,2000"
 
-            struct color_command_t *color_cmd = parse_uart(sequence);
+            char cmd = rec_item->msg[0];
 
-            // Skenaario A0: Komento on D eli debug toggle.
-            //      Togletetaan logging ja varmistetaan ettei komento päädy jatko prosessointiin.
-            //
-            // Skenaario A1 repeat on päällä ->
-            //      Lopeta repeat
-            //      Tyhjennä tallennettu puskuri
-            //      Tallenna uusi väri puskuriin ja lähetä se ledille
-            //      DONE
-            //
-            // Skenaario A2 repeat ei ole päällä ja komento on repeat.
-            //      Jos puskurissa on edes yksi komento niin laita repeat päälle
-            //      DONE
-            //
-            // Skenaario A3: Repeat ei ole päällä ja komento on väri
-            //      Tallenna uusi väri puskuriin ja lähetä se ledille
-            //      DONE
-            //
-            // Assertoidaan onko komento sallittu
-            assert(color_cmd->color == 'D' || color_cmd->color == 'T' || color_cmd->color == 'R' ||
-                   color_cmd->color == 'G' || color_cmd->color == 'Y');
-
-            // Assertoidaan että T ei voi tulla jos on jo repeat päällä
-            assert(color_cmd->color != 'T' || (color_cmd->color == 'T' && repeating == 0));
-
-            if (color_cmd->color == 'D') {
-                // Skenaario A0
-                // DEBUG toggle
-                k_free(color_cmd);
-                logging = !logging;
-            }
-
-            else if (repeating == 1) {
-                // Skenaatio A1
-                repeating = 0;
-                seq_count = 0;
-                seq_index = 0;
-
-                memcpy(&stored_seq_cmds[seq_count++], color_cmd, sizeof(struct color_command_t));
-                send_color_to_led(color_cmd);
-            }
-
-            else if (repeating == 0 && color_cmd->color == 'T') {
-                // Skenaario A2
-                if (seq_count > 0) {
-                    k_free(color_cmd);
+            // Tunnistetaan mikä komento on kyseessä
+            if (cmd == 'T') {
+                // Repeat
+                if (repeating == 1) {
+                    // We are already repeating.
+                    repeating = 0;
+                    seq_count = 0;
+                    seq_index = 0;
+                    debug("Stopped repeating and emptied sequence\n");
+                } else if (seq_count == 0) {
+                    // There is no sequence.
+                    debug("Cant start repating (no sequence)\n");
+                } else {
+                    debug("Start repeating\n");
                     repeating = 1;
                 }
-            } else if (repeating == 0 && color_cmd->color != 'T') {
-                // Skenaario A3
+            } else if (isdigit(cmd)) {
+                // Time trigger command
+                int seconds = time_parse(rec_item->msg);
+                if (seconds < 1) {
+                    // Error
+                    debug("%s\n", time_err_to_msg(seconds));
+                } else {
+                    debug("Setting timer to %i s\n", seconds);
+                    k_timer_start(&alarm_timer, K_SECONDS(seconds), K_NO_WAIT);
+                }
+            } else if (cmd == 'D') {
+                logging = !logging;
+            } else if (cmd == 'R' || cmd == 'G' || cmd == 'Y') {
+                struct color_command_t *color_cmd = parse_uart(rec_item->msg);
                 memcpy(&stored_seq_cmds[seq_count++], color_cmd, sizeof(struct color_command_t));
                 send_color_to_led(color_cmd);
             }
+            k_free(rec_item);
         }
 
         // Skenaario B: Uutta dataa ei ollut joten tehdään tarvittaessa repeat tai odotetaan lisää
@@ -470,9 +472,9 @@ static void dispatcher_task(void *unused1, void *unused2, void *unused3)
             memcpy(cmd, &stored_seq_cmds[seq_index], sizeof(struct color_command_t));
             send_color_to_led(cmd);
             seq_index = (seq_index + 1) % seq_count;
+        } else {
+            k_msleep(5);
         }
-
-        k_msleep(5);
 
         // Täyttää terminaalin joten pidetään pois päältä.
         // LOG_TIM_END("Dispatcher superloop took: ");

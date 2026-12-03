@@ -40,4 +40,12 @@ Tehtävän suoritus suunnitelma
 
 En ole ihan varma tuosta sekvenssin ajoituksesta koska koodissani ei oikeen ole käsitystä mikä on sekvenssi vaan jokainen värin komento tulee omana yksikkänään dispatcherille ja käsittelee sen. Ei ole oikein tapaa kertoa mistä jokin tietty sekvenssi alkaa ja milloin se loppuu. Tähän poikkeuksena on tallennettu repeat sekvenssi.
 
+## Viikko 5
+
+1. Kopioin 4_Unit_testing kansion tähän projektiin.
+2. Kehitin time_parse funktion sekä sitä tukevat testit.
+3. Integroin time_parse funktion toteutuksen projektiin omana tiedostona joka tuli mukaa käännökseen.
+4. Timerin "hälyttäessä" alkaa ledit vilkkua nopeasti.
+5. Lisäominaisuutena tein timerin virhekoodien logitus tekstimuodossa. Ja lisäsin testejä tälle toteutukselle.
+6. Näitä tehdessä refactoroin ja selkeytin komentojen käsittelylogiikkaa.
 
