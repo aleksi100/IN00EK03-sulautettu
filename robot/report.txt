@@ -1,0 +1,30 @@
+uv run --project /home/aleksi/koulu/sulautettu robot --outputdir /home/aleksi/koulu/sulautettu/build/robot \
+  --variable com:/dev/serial/by-id/usb-SEGGER_J-Link_001050169803-if00 --variable BAUD:115200 \
+   /home/aleksi/koulu/sulautettu/projekti/robot/
+==============================================================================
+Robot                                                                         
+==============================================================================
+Robot.Test Serial                                                             
+==============================================================================
+Connecting to nRF
+Serial Test Alarm                                                     | PASS |
+------------------------------------------------------------------------------
+Serial Test Color Commands                                            | PASS |
+------------------------------------------------------------------------------
+Serial Test Bad Time Command Seconds Out Of Bound                     | PASS |
+------------------------------------------------------------------------------
+Serial Test Bad Time Command Minutes Out Of Bound                     | PASS |
+------------------------------------------------------------------------------
+Serial Test Bad Time Command Not Number                               | PASS |
+------------------------------------------------------------------------------
+Serial Test Bad Time Command Time Was Zero                            | PASS |
+------------------------------------------------------------------------------
+Robot.Test Serial                                                     | PASS |
+6 tests, 6 passed, 0 failed
+==============================================================================
+Robot                                                                 | PASS |
+6 tests, 6 passed, 0 failed
+==============================================================================
+Output:  /home/aleksi/koulu/sulautettu/build/robot/output.xml
+Log:     /home/aleksi/koulu/sulautettu/build/robot/log.html
+Report:  /home/aleksi/koulu/sulautettu/build/robot/report.html
