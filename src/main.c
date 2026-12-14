@@ -7,6 +7,7 @@
  * Viikko 3: Toteutin tehtävän kolmen pisteen edestä.
  * Viikko 4: Toteutin tehtävän neljän tai viiden pisteen edestä.
  * Viikko 5: Toteutin tehtävän kolmen pisteen edestä.
+ * Viikko 6: Toteutin tehtävän kahden pisteen edestä.
  *
  *
  *
@@ -58,7 +59,7 @@ K_THREAD_DEFINE(yellow_thread, STACKSIZE, yellow_led_task, NULL, NULL, NULL, PRI
 K_THREAD_DEFINE(logging_thread, STACKSIZE, logging_task, NULL, NULL, NULL, PRIORITY, 0, 0);
 
 K_THREAD_DEFINE(dis_thread, STACKSIZE, dispatcher_task, NULL, NULL, NULL, PRIORITY, 0, 0);
-K_THREAD_DEFINE(uart_thread, STACKSIZE, uart_task, NULL, NULL, NULL, PRIORITY, 0, 0);
+K_THREAD_DEFINE(uart_thread, STACKSIZE, uart_task, NULL, NULL, NULL, PRIORITY - 1, 0, 0);
 
 #define UART_DEVICE_NODE DT_CHOSEN(zephyr_shell_uart)
 static const struct device *const uart_dev = DEVICE_DT_GET(UART_DEVICE_NODE);
@@ -98,7 +99,14 @@ volatile int logging = 1;
 #define debug(fmt, ...)                                                                            \
     do {                                                                                           \
         struct data_t *msg = k_malloc(sizeof(struct data_t));                                      \
-        snprintk(msg->msg, sizeof(msg->msg), fmt, ##__VA_ARGS__);                                  \
+        snprintk(msg->msg, sizeof(msg->msg), "DEBUG: " fmt, ##__VA_ARGS__);                        \
+        k_fifo_put(&logging_fifo, msg);                                                            \
+    } while (0)
+
+#define respond(fmt, ...)                                                                          \
+    do {                                                                                           \
+        struct data_t *msg = k_malloc(sizeof(struct data_t));                                      \
+        snprintk(msg->msg, sizeof(msg->msg), "RSP: " fmt, ##__VA_ARGS__);                          \
         k_fifo_put(&logging_fifo, msg);                                                            \
     } while (0)
 
@@ -321,7 +329,7 @@ void logging_task(void *, void *, void *)
 
         struct data_t *msg = k_fifo_get(&logging_fifo, K_FOREVER);
         if (logging == 1) {
-            printk("DEBUG: %s", msg->msg);
+            printk("%s", msg->msg);
         }
         k_free(msg);
     }
@@ -360,8 +368,9 @@ static void uart_task(void *unused1, void *unused2, void *unused3)
                 memset(uart_msg, 0, 20);
                 LOG_TIM_END("Uart recv took: ");
             }
+        } else {
+            k_msleep(1);
         }
-        k_msleep(10);
     }
     return 0;
 }
@@ -430,6 +439,7 @@ static void dispatcher_task(void *unused1, void *unused2, void *unused3)
             char cmd = rec_item->msg[0];
 
             // Tunnistetaan mikä komento on kyseessä
+
             if (cmd == 'T') {
                 // Repeat
                 if (repeating == 1) {
@@ -438,35 +448,43 @@ static void dispatcher_task(void *unused1, void *unused2, void *unused3)
                     seq_count = 0;
                     seq_index = 0;
                     debug("Stopped repeating and emptied sequence\n");
+                    respond("STOPPING REPEATING\n");
                 } else if (seq_count == 0) {
                     // There is no sequence.
                     debug("Cant start repating (no sequence)\n");
+                    respond("CANT START REPEATING (NO SEQUENCE)\n");
                 } else {
                     debug("Start repeating\n");
+                    respond("STARTING REPEATING\n");
                     repeating = 1;
                 }
+            } else if (cmd == 'C') {
+                // CLEAR COMMAND -  This is for automated testing to reset alarm
+                repeating = 0;
+                seq_count = 0;
+                seq_index = 0;
+                k_timer_stop(&alarm_timer);
             } else if (isdigit(cmd)) {
                 // Time trigger command
                 int seconds = time_parse(rec_item->msg);
                 if (seconds < 1) {
                     // Error
-                    debug("%s\n", time_err_to_msg(seconds));
+                    respond("%s\n", time_err_to_msg(seconds));
                 } else {
-                    debug("Setting timer to %i s\n", seconds);
+                    respond("ALARM SET TO %is\n", seconds);
                     k_timer_start(&alarm_timer, K_SECONDS(seconds), K_NO_WAIT);
                 }
             } else if (cmd == 'D') {
                 logging = !logging;
             } else if (cmd == 'R' || cmd == 'G' || cmd == 'Y') {
                 struct color_command_t *color_cmd = parse_uart(rec_item->msg);
+                respond("%c LED ON FOR %ims\n", cmd, color_cmd->duration);
                 memcpy(&stored_seq_cmds[seq_count++], color_cmd, sizeof(struct color_command_t));
                 send_color_to_led(color_cmd);
             }
             k_free(rec_item);
-        }
-
-        // Skenaario B: Uutta dataa ei ollut joten tehdään tarvittaessa repeat tai odotetaan lisää
-        // dataa. Jos repeat on päällä niin toista sekvenssin seuraavan indexi ja kasvata indexiä.
+        } // Skenaario B: Uutta dataa ei ollut joten tehdään tarvittaessa repeat tai odotetaan lisää
+          // dataa. Jos repeat on päällä niin toista sekvenssin seuraavan indexi ja kasvata indexiä.
         if (repeating == 1) {
             struct color_command_t *cmd = k_malloc(sizeof(struct color_command_t));
             memcpy(cmd, &stored_seq_cmds[seq_index], sizeof(struct color_command_t));

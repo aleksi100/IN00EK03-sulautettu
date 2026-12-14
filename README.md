@@ -49,3 +49,8 @@ En ole ihan varma tuosta sekvenssin ajoituksesta koska koodissani ei oikeen ole 
 5. Lisäominaisuutena tein timerin virhekoodien logitus tekstimuodossa. Ja lisäsin testejä tälle toteutukselle.
 6. Näitä tehdessä refactoroin ja selkeytin komentojen käsittelylogiikkaa.
 
+## Viikko 6
+1. Lisäsin robottiin testejä TDD menetelmällä.
+2. Lisäsin aikamerkkijonon testejä joita jo testattiin yksikkötesteillä mutta nyt on koko ketju testissä ja hardware mukana.
+
+Testien vakaudessa oli paljon haasteita sillä testit jätti laudan eri tilaan kuin alussa jolloin seuraava testiajo menisi pieleen. Tämän ratkaisin C clear komennolla joka korjasi asian. Myös syötteen käsittelyssä oli ongelmia sillä robotti antaa dataa nopeampaa entä nykyinen käsittelijä pystyy käsittelemään. Koitin firmware puolella parantaa vastaanoton prioriteettiä mutta se on silti liian hidas ja tarvittaisiin interrupt pohjainen vastaanotto. Lopulta korjasin ongelman rotbotti scriptin sleep komennoilla.
